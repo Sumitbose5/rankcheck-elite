@@ -1,5 +1,5 @@
 import { Bot } from 'grammy';
-import { handleGetCommand, handleRanksCommand, handleOverallCommand, handleAdminCommand, handleHelpCommand } from './src/bot/commands';
+import { handleGetCommand, handleRanksCommand, handleOverallCommand, handleAdminCommand, handleHelpCommand } from './src/bot/commands.ts';
 
 const bot = new Bot(process.env.BOT_TOKEN || '');
 
