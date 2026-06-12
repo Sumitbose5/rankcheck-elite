@@ -1,5 +1,5 @@
 import { Bot, webhookCallback } from 'grammy';
-import { handleGetCommand, handleRanksCommand, handleOverallCommand, handleAdminCommand, handleHelpCommand } from '../src/bot/commands.ts';
+import { handleGetCommand, handleRanksCommand, handleOverallCommand, handleAdminCommand, handleHelpCommand } from '../src/bot/commands.js';
 
 const bot = new Bot(process.env.BOT_TOKEN || '');
 

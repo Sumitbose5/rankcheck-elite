@@ -1,7 +1,7 @@
 import { Context } from 'grammy';
-import { fetchStudentMarks } from '../services/university.ts';
-import { db } from '../config/db.ts';
-import { students, marks } from '../config/schema.ts';
+import { fetchStudentMarks } from '../services/university.js';
+import { db } from '../config/db.js';
+import { students, marks } from '../config/schema.js';
 import { eq, and, desc, sum } from 'drizzle-orm';
 
 // Feature 1: Get Semester Marks for a single student (/get sem-3 2416057179XX)

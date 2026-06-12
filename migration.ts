@@ -1,8 +1,8 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
-import { students, marks } from "./src/config/schema.ts";
-import { calculateGPA } from "./src/services/university.ts";
+import { students, marks } from "./src/config/schema.js";
+import { calculateGPA } from "./src/services/university.js";
 
 // ==========================================
 // SOURCE API
