@@ -1,0 +1,32 @@
+{
+  "name": "rankcheck-elite",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun run local-bot.ts",
+    "start": "bun run local-bot.ts",
+    "webhook": "bun run api/webhook.ts",
+    "db:push": "drizzle-kit push:pg",
+    "db:studio": "drizzle-kit studio"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "ts-node": "^10.9.2"
+  },
+  "peerDependencies": {
+    "typescript": "^6.0.3"
+  },
+  "dependencies": {
+    "@types/pg": "^8.20.0",
+    "axios": "^1.17.0",
+    "dotenv": "^17.4.2",
+    "drizzle-kit": "^0.31.10",
+    "drizzle-orm": "^0.45.2",
+    "grammy": "^1.43.0",
+    "mongoose": "^9.7.0",
+    "nodemon": "^3.1.14",
+    "pg": "^8.21.0",
+    "telegraf": "^4.16.3"
+  }
+}

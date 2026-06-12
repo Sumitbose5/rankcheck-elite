@@ -1,0 +1,23 @@
+import { Bot, webhookCallback } from 'grammy';
+import { handleGetCommand, handleRanksCommand, handleOverallCommand, handleAdminCommand, handleHelpCommand } from '../src/bot/commands';
+
+const bot = new Bot(process.env.BOT_TOKEN || '');
+
+// Register commands
+bot.command('get', handleGetCommand);
+bot.command('ranks', handleRanksCommand);
+bot.command('overall', handleOverallCommand);
+bot.command('admin', handleAdminCommand);
+bot.command('help', handleHelpCommand);
+
+// Handle unknown commands
+bot.on('message:text', async (ctx, next) => {
+  const text = ctx.message.text;
+  if (text?.startsWith('/')) {
+    await ctx.reply("❌ Unknown command!");
+    return handleHelpCommand(ctx);
+  }
+  return next();
+});
+
+export default webhookCallback(bot, 'https');
