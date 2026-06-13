@@ -119,7 +119,7 @@ export async function handleRanksCommand(ctx: Context) {
   let currentRank = 1;
   leaderboard.forEach((item, index) => {
     if (index > 0 && item.totalMarks !== leaderboard[index - 1]?.totalMarks) {
-      currentRank = index + 1;
+      currentRank++;
     }
     const medal = currentRank === 1 ? "🥇" : currentRank === 2 ? "🥈" : currentRank === 3 ? "🥉" : "🔹";
     text += `${medal} *${currentRank}. ${item.name}*\n└ Roll: ${item.rollNumber} | Marks: ${item.totalMarks} | ${item.percentage}%\n\n`;
@@ -153,7 +153,7 @@ export async function handleOverallCommand(ctx: Context) {
   let currentRank = 1;
   leaderboard.forEach((item, index) => {
     if (index > 0 && item.cumulativeMarks !== leaderboard[index - 1]?.cumulativeMarks) {
-      currentRank = index + 1;
+      currentRank++;
     }
     const medal = currentRank === 1 ? "🥇" : currentRank === 2 ? "🥈" : currentRank === 3 ? "🥉" : "🔹";
     text += `${medal} *${currentRank}. ${item.name}*\n└ Roll: ${item.rollNumber} | Total Accumulated: ${item.cumulativeMarks}\n\n`;
@@ -234,7 +234,7 @@ Example: \`/ranks sem-3\`
 
 👑 *Overall Rankings*
 \`/overall\`
-View the top 15 students by cumulative marks across all semesters
+View the students cumulative marks across all semesters
 
 ❓ *Help*
 \`/help\`
