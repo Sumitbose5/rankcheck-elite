@@ -3,6 +3,26 @@ import { handleGetCommand, handleRanksCommand, handleOverallCommand, handleAdmin
 
 const bot = new Bot(process.env.BOT_TOKEN || '');
 
+// Define available commands for the command menu
+const commands = [
+  {
+    command: 'get',
+    description: 'Get student marks - /get sem-[num] [roll_number]',
+  },
+  {
+    command: 'ranks',
+    description: 'View semester rankings - /ranks sem-[num]',
+  },
+  {
+    command: 'overall',
+    description: 'View overall cumulative rankings',
+  },
+  {
+    command: 'help',
+    description: 'Show all available commands',
+  },
+];
+
 // Register commands
 bot.command('get', handleGetCommand);
 bot.command('ranks', handleRanksCommand);
@@ -19,5 +39,8 @@ bot.on('message:text', async (ctx, next) => {
   }
   return next();
 });
+
+// Set up the command menu when the bot initializes
+bot.api.setMyCommands(commands);
 
 export default webhookCallback(bot, 'https');
