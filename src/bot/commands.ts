@@ -4,6 +4,9 @@ import { db } from '../config/db.js';
 import { students, marks } from '../config/schema.js';
 import { eq, and, desc, sum } from 'drizzle-orm';
 
+// Track processed admin commands to prevent duplicates (in-memory, per instance)
+const processedAdminCommands = new Set<string>();
+
 // Feature 1: Get Semester Marks for a single student (/get sem-3 2416057179XX)
 export async function handleGetCommand(ctx: Context) {
   const match = (ctx.match as string | undefined)?.trim().split(/\s+/);
@@ -211,6 +214,22 @@ export async function handleAdminCommand(ctx: Context) {
     return ctx.reply("❌ Error parsing roll numbers.");
   }
 
+  // Create a unique ID for this admin command to prevent duplicate processing
+  const commandId = `${ctx.chat?.id}-${ctx.message?.message_id}-${semNum}-${startRoll}-${endRoll}`;
+  
+  if (processedAdminCommands.has(commandId)) {
+    console.log(`Duplicate admin command detected: ${commandId}`);
+    return; // Silently ignore duplicate
+  }
+  
+  // Mark this command as being processed
+  processedAdminCommands.add(commandId);
+  
+  // Clean up old entries after 5 minutes to prevent memory leak
+  setTimeout(() => {
+    processedAdminCommands.delete(commandId);
+  }, 5 * 60 * 1000);
+
   const chatId = ctx.chat?.id || 0;
   const totalToFetch = endRoll - startRoll + 1;
 
@@ -220,9 +239,30 @@ export async function handleAdminCommand(ctx: Context) {
     progressMsg = await ctx.reply(`⚡ *Admin Batch Processing Started*\n\n📊 Total students to fetch: ${totalToFetch}\n📈 Processing: 0/${totalToFetch}\n⏱️ Time: 0s`, { parse_mode: "Markdown" });
   } catch (error) {
     console.error('Error creating progress message:', error);
+    processedAdminCommands.delete(commandId); // Remove if failed to start
     return ctx.reply("❌ Failed to initialize batch processing. Try again.");
   }
 
+  // Run the batch processing asynchronously (don't await in webhook mode)
+  processBatch(ctx, chatId, progressMsg.message_id, semNum, startRoll, endRoll, totalToFetch, commandId).catch(error => {
+    console.error('Batch processing error:', error);
+  });
+
+  // For webhook mode, return immediately so Telegram doesn't retry
+  return;
+}
+
+// Separate async function to process the batch
+async function processBatch(
+  ctx: Context,
+  chatId: number,
+  progressMsgId: number,
+  semNum: number,
+  startRoll: number,
+  endRoll: number,
+  totalToFetch: number,
+  commandId: string
+) {
   let count = 0;
   let errors = 0;
   const startTime = Date.now();
@@ -300,7 +340,7 @@ export async function handleAdminCommand(ctx: Context) {
         try {
           await ctx.api.editMessageText(
             chatId,
-            progressMsg.message_id,
+            progressMsgId,
             `⚡ *Admin Batch Processing*\n\n📊 Total: ${totalToFetch}\n✅ Processed: ${count}/${totalToFetch} (${progressPercentage}%)\n❌ Errors: ${errors}\n⏱️ Time: ${elapsedSeconds}s`,
             { parse_mode: "Markdown" }
           );
@@ -319,27 +359,30 @@ export async function handleAdminCommand(ctx: Context) {
     try {
       await ctx.api.editMessageText(
         chatId,
-        progressMsg.message_id,
+        progressMsgId,
         `✅ *Batch Processing Complete*\n\n📊 Total: ${totalToFetch}\n✅ Successfully processed: ${count}/${totalToFetch}\n❌ Errors: ${errors}\n⏱️ Total time: ${totalTime}s`,
         { parse_mode: "Markdown" }
       );
     } catch (finalError) {
       console.error('Error updating final message:', finalError);
-      await ctx.reply(`✅ Batch processing complete. Processed: ${count}/${totalToFetch}, Errors: ${errors}, Time: ${totalTime}s`);
+      await ctx.api.sendMessage(chatId, `✅ Batch processing complete. Processed: ${count}/${totalToFetch}, Errors: ${errors}, Time: ${totalTime}s`);
     }
   } catch (error) {
     console.error('Admin command error:', error);
     try {
       await ctx.api.editMessageText(
         chatId,
-        progressMsg.message_id,
+        progressMsgId,
         `❌ *Batch Processing Failed*\n\n✅ Processed: ${count}/${totalToFetch}\n❌ Errors: ${errors}\n\n_Error: ${error instanceof Error ? error.message : 'Unknown error'}_`,
         { parse_mode: "Markdown" }
       );
     } catch (editError) {
       console.error('Error editing failure message:', editError);
-      await ctx.reply(`❌ Batch processing failed. Processed: ${count}/${totalToFetch}`);
+      await ctx.api.sendMessage(chatId, `❌ Batch processing failed. Processed: ${count}/${totalToFetch}`);
     }
+  } finally {
+    // Clean up the processed command tracking
+    processedAdminCommands.delete(commandId);
   }
 }
 
