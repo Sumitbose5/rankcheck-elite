@@ -239,59 +239,53 @@ export async function handleAdminCommand(ctx: Context) {
     progressMsg = await ctx.reply(`⚡ *Admin Batch Processing Started*\n\n📊 Total students to fetch: ${totalToFetch}\n📈 Processing: 0/${totalToFetch}\n⏱️ Time: 0s`, { parse_mode: "Markdown" });
   } catch (error) {
     console.error('Error creating progress message:', error);
-    processedAdminCommands.delete(commandId); // Remove if failed to start
+    processedAdminCommands.delete(commandId);
     return ctx.reply("❌ Failed to initialize batch processing. Try again.");
   }
 
-  // Run the batch processing asynchronously (don't await in webhook mode)
-  processBatch(ctx, chatId, progressMsg.message_id, semNum, startRoll, endRoll, totalToFetch, commandId).catch(error => {
-    console.error('Batch processing error:', error);
-  });
-
-  // For webhook mode, return immediately so Telegram doesn't retry
-  return;
-}
-
-// Separate async function to process the batch
-async function processBatch(
-  ctx: Context,
-  chatId: number,
-  progressMsgId: number,
-  semNum: number,
-  startRoll: number,
-  endRoll: number,
-  totalToFetch: number,
-  commandId: string
-) {
   let count = 0;
   let errors = 0;
   const startTime = Date.now();
   let lastUpdateTime = startTime;
-  const updateInterval = 5000; // Update progress every 5 seconds
+  const updateInterval = 3000; // Update progress every 3 seconds
+  const maxExecutionTime = 50000; // 50 seconds max (Vercel timeout is 60s, leave buffer)
 
   try {
     for (let current = startRoll; current <= endRoll; current++) {
+      // Check if we're approaching the execution time limit
+      const elapsed = Date.now() - startTime;
+      if (elapsed > maxExecutionTime) {
+        const remaining = endRoll - current + 1;
+        await ctx.api.editMessageText(
+          chatId,
+          progressMsg.message_id,
+          `⚠️ *Batch Processing Timeout*\n\n📊 Total: ${totalToFetch}\n✅ Processed: ${count}/${totalToFetch}\n❌ Errors: ${errors}\n⏭️ Remaining: ${remaining}\n⏱️ Time: ${Math.floor(elapsed / 1000)}s\n\n_Server timeout reached. Run command again with range ${current}-${endRoll} to continue._`,
+          { parse_mode: "Markdown" }
+        );
+        processedAdminCommands.delete(commandId);
+        return;
+      }
+
       const targetRoll = current.toString();
       
       try {
-        // Fetch student marks with timeout protection
+        // Fetch student marks with timeout protection (reduced to 7 seconds)
         let result;
         try {
           result = await Promise.race([
             fetchStudentMarks(targetRoll, semNum),
             new Promise((_, reject) => 
-              setTimeout(() => reject(new Error('Fetch timeout')), 10000)
+              setTimeout(() => reject(new Error('Fetch timeout')), 7000)
             )
           ]) as any;
         } catch (fetchError) {
           console.error(`Fetch error for roll ${targetRoll}:`, fetchError);
           errors++;
-          continue; // Skip to next student if fetch fails
+          continue;
         }
 
         if (result) {
           try {
-            // Insert student record with error handling
             await db.insert(students).values({ 
               rollNumber: result.rollNumber, 
               name: result.name 
@@ -299,11 +293,10 @@ async function processBatch(
           } catch (insertError) {
             console.error(`Student insert error for ${result.rollNumber}:`, insertError);
             errors++;
-            continue; // Continue to next step
+            continue;
           }
 
           try {
-            // Insert marks record with error handling
             await db.insert(marks).values({
               rollNumber: result.rollNumber,
               semester: result.semester,
@@ -331,16 +324,17 @@ async function processBatch(
         errors++;
       }
 
-      // Update progress message every 5 seconds
+      // Update progress message every 3 seconds
       const now = Date.now();
       if (now - lastUpdateTime >= updateInterval) {
         const elapsedSeconds = Math.floor((now - startTime) / 1000);
-        const progressPercentage = Math.round((count / totalToFetch) * 100);
+        const processed = current - startRoll + 1;
+        const progressPercentage = Math.round((processed / totalToFetch) * 100);
         
         try {
           await ctx.api.editMessageText(
             chatId,
-            progressMsgId,
+            progressMsg.message_id,
             `⚡ *Admin Batch Processing*\n\n📊 Total: ${totalToFetch}\n✅ Processed: ${count}/${totalToFetch} (${progressPercentage}%)\n❌ Errors: ${errors}\n⏱️ Time: ${elapsedSeconds}s`,
             { parse_mode: "Markdown" }
           );
@@ -350,8 +344,8 @@ async function processBatch(
         }
       }
 
-      // Add small delay to avoid overwhelming the system
-      await new Promise(resolve => setTimeout(resolve, 50));
+      // Small delay between requests
+      await new Promise(resolve => setTimeout(resolve, 100));
     }
 
     // Final completion message
@@ -359,7 +353,7 @@ async function processBatch(
     try {
       await ctx.api.editMessageText(
         chatId,
-        progressMsgId,
+        progressMsg.message_id,
         `✅ *Batch Processing Complete*\n\n📊 Total: ${totalToFetch}\n✅ Successfully processed: ${count}/${totalToFetch}\n❌ Errors: ${errors}\n⏱️ Total time: ${totalTime}s`,
         { parse_mode: "Markdown" }
       );
@@ -372,7 +366,7 @@ async function processBatch(
     try {
       await ctx.api.editMessageText(
         chatId,
-        progressMsgId,
+        progressMsg.message_id,
         `❌ *Batch Processing Failed*\n\n✅ Processed: ${count}/${totalToFetch}\n❌ Errors: ${errors}\n\n_Error: ${error instanceof Error ? error.message : 'Unknown error'}_`,
         { parse_mode: "Markdown" }
       );
