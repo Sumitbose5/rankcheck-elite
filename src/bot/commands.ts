@@ -181,41 +181,166 @@ export async function handleAdminCommand(ctx: Context) {
     return ctx.reply("❌ Invalid arguments provided.");
   }
 
+  // Parse semester
   const semNum = parseInt(semStr.replace('sem-', ''), 10);
-  const startRoll = BigInt(startRollStr);
-  const endRoll = BigInt(endRollStr);
-
-  await ctx.reply(`⚡ Admin command verified. Initiating batch execution sequence...`);
-
-  // Simple serial loop bounded within safe intervals to prevent exceeding Vercel limits
-  let count = 0;
-  for (let current = startRoll; current <= endRoll; current++) {
-    const targetRoll = current.toString();
-    const result = await fetchStudentMarks(targetRoll, semNum);
-
-    if (result) {
-      await db.insert(students).values({ rollNumber: result.rollNumber, name: result.name }).onConflictDoNothing();
-      await db.insert(marks).values({
-        rollNumber: result.rollNumber,
-        semester: result.semester,
-        totalMarks: result.totalMarks,
-        percentage: result.percentage,
-        gpa: result.gpa,
-        subjects: result.subjects
-      }).onConflictDoUpdate({
-        target: [marks.rollNumber, marks.semester],
-        set: { 
-          totalMarks: result.totalMarks, 
-          percentage: result.percentage,
-          gpa: result.gpa,
-          subjects: result.subjects
-        }
-      });
-      count++;
-    }
+  if (isNaN(semNum)) {
+    return ctx.reply("❌ Invalid semester format. Use: sem-[number]");
   }
 
-  return ctx.reply(`✅ Batch sequence complete. Parsed and updated details for ${count} students successfully.`);
+  // Parse roll numbers
+  let startRoll: number;
+  let endRoll: number;
+
+  try {
+    startRoll = parseInt(startRollStr, 10);
+    endRoll = parseInt(endRollStr, 10);
+    
+    if (isNaN(startRoll) || isNaN(endRoll)) {
+      return ctx.reply("❌ Invalid roll number format. Roll numbers must be numeric.");
+    }
+
+    if (startRoll > endRoll) {
+      return ctx.reply("❌ Start roll number cannot be greater than end roll number.");
+    }
+
+    // Prevent excessively large batch operations
+    if (endRoll - startRoll > 10000) {
+      return ctx.reply("❌ Batch size too large. Maximum 10000 students per batch.");
+    }
+  } catch (error) {
+    return ctx.reply("❌ Error parsing roll numbers.");
+  }
+
+  const chatId = ctx.chat?.id || 0;
+  const totalToFetch = endRoll - startRoll + 1;
+
+  // Create initial progress message
+  let progressMsg;
+  try {
+    progressMsg = await ctx.reply(`⚡ *Admin Batch Processing Started*\n\n📊 Total students to fetch: ${totalToFetch}\n📈 Processing: 0/${totalToFetch}\n⏱️ Time: 0s`, { parse_mode: "Markdown" });
+  } catch (error) {
+    console.error('Error creating progress message:', error);
+    return ctx.reply("❌ Failed to initialize batch processing. Try again.");
+  }
+
+  let count = 0;
+  let errors = 0;
+  const startTime = Date.now();
+  let lastUpdateTime = startTime;
+  const updateInterval = 5000; // Update progress every 5 seconds
+
+  try {
+    for (let current = startRoll; current <= endRoll; current++) {
+      const targetRoll = current.toString();
+      
+      try {
+        // Fetch student marks with timeout protection
+        let result;
+        try {
+          result = await Promise.race([
+            fetchStudentMarks(targetRoll, semNum),
+            new Promise((_, reject) => 
+              setTimeout(() => reject(new Error('Fetch timeout')), 10000)
+            )
+          ]) as any;
+        } catch (fetchError) {
+          console.error(`Fetch error for roll ${targetRoll}:`, fetchError);
+          errors++;
+          continue; // Skip to next student if fetch fails
+        }
+
+        if (result) {
+          try {
+            // Insert student record with error handling
+            await db.insert(students).values({ 
+              rollNumber: result.rollNumber, 
+              name: result.name 
+            }).onConflictDoNothing();
+          } catch (insertError) {
+            console.error(`Student insert error for ${result.rollNumber}:`, insertError);
+            errors++;
+            continue; // Continue to next step
+          }
+
+          try {
+            // Insert marks record with error handling
+            await db.insert(marks).values({
+              rollNumber: result.rollNumber,
+              semester: result.semester,
+              totalMarks: result.totalMarks,
+              percentage: result.percentage,
+              gpa: result.gpa,
+              subjects: result.subjects
+            }).onConflictDoUpdate({
+              target: [marks.rollNumber, marks.semester],
+              set: { 
+                totalMarks: result.totalMarks, 
+                percentage: result.percentage,
+                gpa: result.gpa,
+                subjects: result.subjects
+              }
+            });
+            count++;
+          } catch (updateError) {
+            console.error(`Marks insert/update error for ${result.rollNumber}:`, updateError);
+            errors++;
+          }
+        }
+      } catch (loopError) {
+        console.error(`Iteration error at roll ${current}:`, loopError);
+        errors++;
+      }
+
+      // Update progress message every 5 seconds
+      const now = Date.now();
+      if (now - lastUpdateTime >= updateInterval) {
+        const elapsedSeconds = Math.floor((now - startTime) / 1000);
+        const progressPercentage = Math.round((count / totalToFetch) * 100);
+        
+        try {
+          await ctx.api.editMessageText(
+            chatId,
+            progressMsg.message_id,
+            `⚡ *Admin Batch Processing*\n\n📊 Total: ${totalToFetch}\n✅ Processed: ${count}/${totalToFetch} (${progressPercentage}%)\n❌ Errors: ${errors}\n⏱️ Time: ${elapsedSeconds}s`,
+            { parse_mode: "Markdown" }
+          );
+          lastUpdateTime = now;
+        } catch (updateError) {
+          console.error('Error updating progress:', updateError);
+        }
+      }
+
+      // Add small delay to avoid overwhelming the system
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+
+    // Final completion message
+    const totalTime = Math.floor((Date.now() - startTime) / 1000);
+    try {
+      await ctx.api.editMessageText(
+        chatId,
+        progressMsg.message_id,
+        `✅ *Batch Processing Complete*\n\n📊 Total: ${totalToFetch}\n✅ Successfully processed: ${count}/${totalToFetch}\n❌ Errors: ${errors}\n⏱️ Total time: ${totalTime}s`,
+        { parse_mode: "Markdown" }
+      );
+    } catch (finalError) {
+      console.error('Error updating final message:', finalError);
+      await ctx.reply(`✅ Batch processing complete. Processed: ${count}/${totalToFetch}, Errors: ${errors}, Time: ${totalTime}s`);
+    }
+  } catch (error) {
+    console.error('Admin command error:', error);
+    try {
+      await ctx.api.editMessageText(
+        chatId,
+        progressMsg.message_id,
+        `❌ *Batch Processing Failed*\n\n✅ Processed: ${count}/${totalToFetch}\n❌ Errors: ${errors}\n\n_Error: ${error instanceof Error ? error.message : 'Unknown error'}_`,
+        { parse_mode: "Markdown" }
+      );
+    } catch (editError) {
+      console.error('Error editing failure message:', editError);
+      await ctx.reply(`❌ Batch processing failed. Processed: ${count}/${totalToFetch}`);
+    }
+  }
 }
 
 // Feature 5: Help command with all available commands (/help)
@@ -249,4 +374,3 @@ Display this help message
 
   return ctx.reply(helpText, { parse_mode: "Markdown" });
 }
-
